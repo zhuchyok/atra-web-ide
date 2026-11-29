@@ -166,9 +166,19 @@ try:
 except ImportError:
     from expert_stream_routing import SHARED_EXPERT_STREAM, worker_stream_name
 try:
-    from app.stream_reclaim import classify_pending, live_consumers_from_hash, pending_id
+    from app.stream_reclaim import (
+        classify_pending,
+        live_consumers_from_hash,
+        pending_id,
+        should_xack_after_process,
+    )
 except ImportError:
-    from stream_reclaim import classify_pending, live_consumers_from_hash, pending_id
+    from stream_reclaim import (
+        classify_pending,
+        live_consumers_from_hash,
+        pending_id,
+        should_xack_after_process,
+    )
 
 _expert_name_env = os.getenv("EXPERT_NAME", "").strip()
 STREAM_NAME = worker_stream_name(_expert_name_env)
@@ -1023,7 +1033,7 @@ async def process_task(task_data: dict):
                     expert_name,
                     current_status,
                 )
-                return
+                return "skip_terminal"
     except Exception as stale_check_err:
         logger.debug("Stale stream pre-check failed for %s: %s", task_id, stale_check_err)
 
@@ -1491,7 +1501,7 @@ async def process_task(task_data: dict):
                             f"⏭️ [SKIP] Task {task_id} already {_current_status} in DB — "
                             f"skipping re-processing (stale stream message)"
                         )
-                        return
+                        return "skip_terminal"
                     # Zombie guard: in_progress but without real progress means previous worker stalled.
                     # Prefer last_llm_call_at over updated_at to avoid heartbeat-masked hangs.
                     if _current_status == "in_progress" and _task_updated_at is not None:
@@ -1505,7 +1515,7 @@ async def process_task(task_data: dict):
                                 f"⏭️ [SKIP] Task {task_id} in_progress, updated {_age_sec:.0f}s ago — "
                                 f"another worker is likely processing it"
                             )
-                            return
+                            return "skip_in_progress"
 
                     try:
                         try:
@@ -4405,8 +4415,10 @@ async def worker_loop():
                         _inflight_msg_ids.add(_mid)
 
                         async def _run_task(_p=payload, _id=msg_id, _mid=_mid):
+                            # skip_in_progress: leave PEL (default). Legacy always-ACK via env.
+                            _outcome = None
                             try:
-                                await process_task(_p)
+                                _outcome = await process_task(_p)
                             except asyncio.CancelledError:
                                 logger.warning(
                                     "⚠️ [WORKER] task cancelled (timeout leak) id=%s — not failing worker",
@@ -4442,10 +4454,26 @@ async def worker_loop():
                                         )
                             finally:
                                 _inflight_msg_ids.discard(_mid)
-                                try:
-                                    await client.xack(f"stream:{STREAM_NAME}", GROUP_NAME, _id)
-                                except Exception as _xack_err:
-                                    logger.warning(f"⚠️ [WORKER] Failed to xack {_id}: {_xack_err}")
+                                _ack_inprogress_skip = os.getenv(
+                                    "WORKER_ACK_ON_INPROGRESS_SKIP", "false"
+                                ).lower() in ("true", "1", "yes")
+                                if should_xack_after_process(
+                                    _outcome,
+                                    ack_inprogress_skip=_ack_inprogress_skip,
+                                ):
+                                    try:
+                                        await client.xack(
+                                            f"stream:{STREAM_NAME}", GROUP_NAME, _id
+                                        )
+                                    except Exception as _xack_err:
+                                        logger.warning(
+                                            f"⚠️ [WORKER] Failed to xack {_id}: {_xack_err}"
+                                        )
+                                else:
+                                    logger.info(
+                                        "⏭️ [PEL-KEEP] skip_in_progress — leave %s in PEL for reclaim",
+                                        _id,
+                                    )
 
                         asyncio.create_task(_run_task())
                     except Exception as e:

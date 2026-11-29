@@ -112,3 +112,14 @@ def classify_pending(
             continue
         reclaim.append(entry)
     return {"zombies": zombies, "reclaim": reclaim, "keep": keep}
+
+
+def should_xack_after_process(
+    outcome: Optional[str],
+    *,
+    ack_inprogress_skip: bool = False,
+) -> bool:
+    """Return False only for fresh in_progress SKIP when legacy ack flag is off."""
+    if outcome == "skip_in_progress" and not ack_inprogress_skip:
+        return False
+    return True

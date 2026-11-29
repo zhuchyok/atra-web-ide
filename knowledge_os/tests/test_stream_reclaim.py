@@ -7,7 +7,12 @@ APP = os.path.join(ROOT, "app")
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
-from stream_reclaim import classify_pending, live_consumers_from_hash, pending_id
+from stream_reclaim import (
+    classify_pending,
+    live_consumers_from_hash,
+    pending_id,
+    should_xack_after_process,
+)
 
 
 def _entry(msg_id, *, idle_ms, deliveries=1, consumer="worker_dead"):
@@ -83,13 +88,18 @@ def test_worker_uses_classify_and_acks_after_process():
     assert "classify_pending(" in src
     assert "live_consumers_from_hash(" in src
     assert "_inflight_msg_ids" in src
+    assert "should_xack_after_process(" in src
+    assert 'return "skip_in_progress"' in src
+    assert 'return "skip_terminal"' in src
+    assert "WORKER_ACK_ON_INPROGRESS_SKIP" in src
     assert "Failed to early-xack" not in src
     assert "Dropped {len(_stale_ids)} stale pending messages" not in src
     assert "worker_dropped_stale_pending" not in src
     run_at = src.find("async def _run_task")
     process_at = src.find("await process_task(_p)", run_at)
-    ack_at = src.find("await client.xack(", process_at)
-    assert run_at > 0 and process_at > run_at and ack_at > process_at
+    gate_at = src.find("should_xack_after_process(", process_at)
+    ack_at = src.find("await client.xack(", gate_at)
+    assert run_at > 0 and process_at > run_at and gate_at > process_at and ack_at > gate_at
 
 
 def test_live_consumers_from_hash_ttl():
@@ -103,3 +113,20 @@ def test_live_consumers_from_hash_ttl():
     live = live_consumers_from_hash(mapping, now=now, ttl_sec=90)
     assert "worker_anna_1" in live
     assert "worker_dead" not in live
+
+
+def test_inprogress_skip_does_not_xack_when_flag_false():
+    assert should_xack_after_process("skip_in_progress", ack_inprogress_skip=False) is False
+
+
+def test_terminal_skip_still_xacks():
+    assert should_xack_after_process("skip_terminal") is True
+    assert should_xack_after_process("completed") is True
+
+
+def test_none_outcome_still_xacks():
+    assert should_xack_after_process(None) is True
+
+
+def test_legacy_flag_acks_inprogress_skip():
+    assert should_xack_after_process("skip_in_progress", ack_inprogress_skip=True) is True
