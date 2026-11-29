@@ -298,6 +298,25 @@ def is_fast_track_message(content: str) -> bool:
     return False
 
 
+# Soft-vary PART B: greeting shortcuts (deterministic hash pick, not random).
+_SHORT_GREETING_POOL = (
+    "Привет! Чем могу помочь?",
+    "Здравствуй! Чем помочь?",
+    "Привет — я на связи. Чем могу помочь?",
+)
+_LONG_GREETING_POOL = (
+    "Привет! Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?",
+    "Здравствуй! Я Виктория, Team Lead корпорации ATRA. Чем помочь?",
+    "Привет — я на связи. Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?",
+)
+
+
+def _pick_greeting_reply(pool: tuple, stable_key: str) -> str:
+    """Pick greeting by sha256 of message text — same key → same phrase (CI-safe)."""
+    digest = hashlib.sha256((stable_key or "").strip().lower().encode("utf-8")).hexdigest()
+    return pool[int(digest, 16) % len(pool)]
+
+
 def _static_simple_shortcut_reply(text: str) -> Optional[str]:
     """Deterministic ultra-fast chat replies (greetings / ≤2 words). No LLM.
 
@@ -310,7 +329,7 @@ def _static_simple_shortcut_reply(text: str) -> Optional[str]:
     if not goal_lower:
         return None
     if any(p in goal_lower for p in ("привет", "здравствуй", "hello", "hi")):
-        return "Привет! Чем могу помочь?"
+        return _pick_greeting_reply(_SHORT_GREETING_POOL, text)
     if any(
         p in goal_lower
         for p in (
@@ -4449,7 +4468,7 @@ Q: "покажи файлы в текущей директории" → План
                 logger.info(
                     "[AGENT_RUN] Fast path: greeting detected, returning hardcoded response"
                 )
-                return "Привет! Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?"
+                return _pick_greeting_reply(_LONG_GREETING_POOL, goal)
             # Быстрый путь: «что ты умеешь» — конкретный список возможностей (куратор: FINDINGS_2026-02-08)
             if not _introspective and any(
                 p in goal_lower
@@ -8375,7 +8394,7 @@ async def _run_task_background(
             "как дела?",
             "как у тебя дела?",
         ):
-            output = "Привет! Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?"
+            output = _pick_greeting_reply(_LONG_GREETING_POOL, goal)
             knowledge = {"strategy": "quick_answer", "confidence": 1.0}
             store["status"] = "completed"
             store["stage"] = "completed"
@@ -12036,7 +12055,7 @@ async def run_task(
         if not content and is_fast_track:
             goal_lower = goal.lower().strip()
             if any(p in goal_lower for p in ["привет", "здравствуй", "hello", "hi"]):
-                content = "Привет! Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?"
+                content = _pick_greeting_reply(_LONG_GREETING_POOL, goal)
                 source = "static_fallback"
             elif "что ты умеешь" in goal_lower:
                 content = "Я — Виктория, Team Lead корпорации ATRA. Я умею управлять агентами, работать с файлами на серверах, анализировать код, отвечать на вопросы по базе знаний корпорации и мониторить состояние Mac Studio. Чем могу быть полезна?"
@@ -12051,9 +12070,7 @@ async def run_task(
             if normalized_content.startswith("⚠️"):
                 goal_lower = goal.lower().strip()
                 if any(p in goal_lower for p in ["привет", "здравствуй", "hello", "hi"]):
-                    normalized_content = (
-                        "Привет! Я Виктория, Team Lead корпорации ATRA. Чем могу помочь?"
-                    )
+                    normalized_content = _pick_greeting_reply(_LONG_GREETING_POOL, goal)
                 elif "что ты умеешь" in goal_lower:
                     normalized_content = "Я — Виктория, Team Lead корпорации ATRA. Я умею управлять агентами, работать с файлами на серверах, анализировать код, отвечать на вопросы по базе знаний корпорации и мониторить состояние Mac Studio. Чем могу быть полезна?"
 

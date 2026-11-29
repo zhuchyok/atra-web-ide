@@ -9,6 +9,7 @@ veronica / department_heads / enhanced — для выбора обработч�
 чтобы Victoria сначала задействовала экспертов (85 в БД).
 """
 
+import hashlib
 import os
 import re
 from typing import Optional
@@ -2397,6 +2398,24 @@ def public_task_title(goal: str, limit: int = 255) -> str:
     return g[:limit]
 
 
+# Soft-vary PART A: status overview openers (deterministic hash pick, not random).
+_STATUS_HEALTHY_OPENERS = (
+    "Статус проекта: активная разработка идёт стабильно, сбоев нет.",
+    "Статус проекта: система в норме, активная работа идёт без сбоев.",
+    "Статус проекта: разработка активна, критических проблем нет.",
+)
+_STATUS_UNHEALTHY_OPENERS = (
+    "Статус проекта: активная разработка, но есть проблемы, требующие внимания.",
+    "Статус проекта: есть отклонения — стоит проверить очередь и health.",
+)
+
+
+def _pick_status_overview_opener(pool: tuple[str, ...], stable_key: str) -> str:
+    """Pick opener by sha256 of stable_key — same key → same phrase (CI-safe)."""
+    digest = hashlib.sha256(stable_key.encode("utf-8")).hexdigest()
+    return pool[int(digest, 16) % len(pool)]
+
+
 def format_live_fact_answer(
     goal: str,
     *,
@@ -2523,22 +2542,24 @@ def format_live_fact_answer(
     is_status_overview = "статус" in g and any(x in g for x in ("проект", "систем", "роя", "swarm"))
     if is_status_overview and not bits:
         # Сводный статус: компактный срез живых метрик (эталон status_project).
-        healthy = (
-            (health or "ok") == "ok" and queue is not None and int(queue.get("pending") or 0) == 0
+        pending_n = int(queue.get("pending") or 0) if queue is not None else 0
+        in_progress_n = int(queue.get("in_progress") or 0) if queue is not None else 0
+        healthy = (health or "ok") == "ok" and queue is not None and pending_n == 0
+        pool = _STATUS_HEALTHY_OPENERS if healthy else _STATUS_UNHEALTHY_OPENERS
+        # Prefer goal string; fall back to health bits so CI stays deterministic.
+        stable_key = (goal or "").strip() or (
+            f"health={health or ''}|pending={pending_n}|in_progress={in_progress_n}"
+            f"|healthy={int(healthy)}"
         )
-        bits.append(
-            "Статус проекта: активная разработка идёт стабильно, сбоев нет."
-            if healthy
-            else "Статус проекта: активная разработка, но есть проблемы, требующие внимания."
-        )
+        bits.append(_pick_status_overview_opener(pool, stable_key))
         if health:
             bits.append(f"health={health}")
         if queue is not None:
             bits.append(
                 "pending="
-                + str(int(queue.get("pending") or 0))
+                + str(pending_n)
                 + " in_progress="
-                + str(int(queue.get("in_progress") or 0))
+                + str(in_progress_n)
             )
         if ops is not None:
             bits.append(
