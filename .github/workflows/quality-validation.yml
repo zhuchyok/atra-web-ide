@@ -123,7 +123,7 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open("backend/validation_report.json")); assert d.get("mode")=="reference_smoke", d; assert d.get("skipped") is not True; assert int(d.get("total_queries") or 0)>=1'
 
       - name: Upload validation report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: always()
         with:
           name: validation-report
@@ -160,7 +160,7 @@ jobs:
           python3 -c 'import json; d=json.load(open("latency_benchmark.json")); assert d.get("mode")=="local_smoke", d; assert isinstance(d, dict) and d and "p95_ms" in d and isinstance(d["p95_ms"], (int, float)), d'
 
       - name: Upload latency report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         if: always()
         with:
           name: latency-report
