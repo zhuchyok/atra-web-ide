@@ -1223,7 +1223,12 @@ window.QUIZ_DEMO = true;</script>
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: nm, phone: digits, messenger: state.messenger, consent: true,
-            answers: state.answers, estimate: { min: est.min, max: est.max },
+            answers: state.answers,
+            estimate: {
+              min: est.min, max: est.max, per_m2: est.per_m2, approx: est.approx,
+              area: est.area, floored: est.floored
+            },
+            text: leadLines(nm, digits, est).join("\n"),
             website: form.website.value, started_at: startedAt, page: location.href
           })
         });
@@ -1267,26 +1272,38 @@ window.QUIZ_DEMO = true;</script>
   }
 
 
+  function leadLines(nm, digits, est) {
+    const m = cfg.messengers.find((x) => x.value === state.messenger);
+    const choice = summary().map((x) => steps[x.k].short + ": " + x.t);
+    const parts = [["Полотно с монтажом", est.approx.canvas], ["Освещение", est.approx.lights], ["Доп. работы", est.approx.extras]]
+      .filter((x) => x[1] > 0)
+      .map((x) => x[0] + ": ≈ " + money(x[1]));
+    const lines = [
+      "Имя: " + nm,
+      "Телефон: " + maskPhone(digits),
+      "Связаться: " + (m ? m.label : "—")
+    ].concat(choice, [
+      "Расчёт: от " + fmt(est.min) + " до " + money(est.max),
+      "За м²: " + fmt(est.per_m2.min) + "–" + money(est.per_m2.max)
+    ]);
+    if (parts.length) lines.push("Разбивка: " + parts.join("; "));
+    if (est.floored) lines.push("Пол выезда: " + money(cfg.pricing.min_total));
+    if (est.extraMeters && est.extraMeters.length) {
+      const extraStep = steps.find((s) => s.id === "extras");
+      const bits = est.extraMeters.map((x) => {
+        const o = extraStep && optOf(extraStep, x.id);
+        return (o ? (o.short || o.label) : x.id) + " ≈ " + Math.round(x.meters) + " м";
+      });
+      lines.push("Длины как для квадратной комнаты: " + bits.join(", "));
+    }
+    return lines;
+  }
+
   function renderDemoSent(nm, digits, est) {
     finish();
     plabel.textContent = "Демо: ничего не отправлено";
     prog.setAttribute("aria-valuetext", plabel.textContent);
-    const a = state.answers;
-    const labelOf = (id, v) => {
-      const s = steps.find((x) => x.id === id);
-      const o = s && s.options ? s.options.find((x) => x.value === v) : null;
-      return o ? o.label : (v == null ? "—" : String(v));
-    };
-    const m = cfg.messengers.find((x) => x.value === state.messenger);
-    const lines = [
-      "Имя: " + nm,
-      "Телефон: " + maskPhone(digits),
-      "Помещение: " + labelOf("room", a.room),
-      "Площадь: " + (a.area == null ? "—" : a.area + " м²"),
-      "Полотно: " + labelOf("canvas", a.canvas),
-      "Расчёт: от " + fmt(est.min) + " до " + money(est.max),
-      "Связаться: " + (m ? m.label : "—")
-    ];
+    const lines = leadLines(nm, digits, est);
     stepEl.innerHTML = thanksHTML("Демо: эта заявка пришла бы вам в Telegram",
       `<p class="hint">В рабочей версии заявка сразу приходит владельцу и менеджерам — вот так:</p>
       <div class="tgmsg"><b>Новая заявка с квиза</b><br>${lines.map(esc).join("<br>")}</div>
