@@ -189,3 +189,146 @@ def test_contract_flags_match_policy_allows_insufficient_data_mode():
     contract = {"mode": "enforce", "enforce": "1"}
     routing = {"ok": True, "sufficient_data": False, "status": "insufficient_data"}
     assert _mod._contract_flags_match_policy(contract, routing) is True
+
+
+def test_stream_lag_observe_warn_only_classifies_buckets(monkeypatch):
+    """Ghost history / lag / bleed → severity warn, ok always True (gate stays green)."""
+
+    scan_keys = "\n".join(
+        [
+            "stream:expert_tasks",
+            "stream:expert_tasks:overflow",
+            "stream:expert_tasks:ghost",
+            "stream:expert_tasks:bleed",
+        ]
+    )
+
+    def fake_run(cmd: str, timeout: int = 30):
+        if "--scan" in cmd and "stream:expert_tasks*" in cmd:
+            return 0, scan_keys, ""
+        if "XINFO GROUPS stream:expert_tasks:overflow" in cmd:
+            return 0, _xinfo_payload(lag=5, pending=0, consumers=2), ""
+        if "XINFO GROUPS stream:expert_tasks:ghost" in cmd:
+            return 0, _xinfo_payload(lag=0, pending=0, consumers=0), ""
+        if "XINFO GROUPS stream:expert_tasks:bleed" in cmd:
+            return 0, _xinfo_payload(lag=1473, pending=0, consumers=0), ""
+        if "XINFO GROUPS stream:expert_tasks" in cmd and "stream:expert_tasks:" not in cmd:
+            return 0, _xinfo_payload(lag=0, pending=0, consumers=1), ""
+        if "XLEN stream:expert_tasks:ghost" in cmd:
+            return 0, "42", ""
+        return 1, "", "unexpected"
+
+    monkeypatch.setattr(_mod, "run", fake_run)
+    res = _mod.stream_lag_observe()
+
+    assert res["ok"] is True
+    assert res["severity"] == "warn"
+    assert res["streams_scanned"] == 4
+    assert res["lag_sum"] == 5 + 1473
+    assert res["orphan_idle_count"] == 1
+    assert res["lag_with_consumers_count"] == 1
+    assert res["orphan_bleed_count"] == 1
+    assert res["bleed_ok"] is False
+    assert res["orphan_idle"][0]["stream"] == "stream:expert_tasks:ghost"
+    assert res["orphan_idle"][0]["xlen"] == 42
+    assert res["lag_with_consumers"][0]["lag"] == 5
+    assert res["orphan_bleed"][0]["lag"] == 1473
+    assert res["top_streams"][0]["lag"] == 1473
+
+
+def test_stream_lag_observe_clean_is_ok_severity(monkeypatch):
+    def fake_run(cmd: str, timeout: int = 30):
+        if "--scan" in cmd:
+            return 0, "stream:expert_tasks:overflow\n", ""
+        if "XINFO GROUPS" in cmd:
+            return 0, _xinfo_payload(lag=0, pending=0, consumers=1), ""
+        return 1, "", "unexpected"
+
+    monkeypatch.setattr(_mod, "run", fake_run)
+    res = _mod.stream_lag_observe()
+    assert res["ok"] is True
+    assert res["severity"] == "ok"
+    assert res["lag_sum"] == 0
+    assert res["bleed_ok"] is True
+    assert res["orphan_idle_count"] == 0
+
+
+def test_stream_lag_observe_scan_error_stays_ok(monkeypatch):
+    def fake_run(cmd: str, timeout: int = 30):
+        if "--scan" in cmd:
+            return 1, "", "redis down"
+        return 1, "", "unexpected"
+
+    monkeypatch.setattr(_mod, "run", fake_run)
+    res = _mod.stream_lag_observe()
+    assert res["ok"] is True
+    assert res["severity"] == "warn"
+    assert "error" in res
+
+
+def test_stream_lag_observe_excluded_from_operational_pass(monkeypatch):
+    """stream_lag_observe must not gate operational_pass even with huge lag."""
+
+    def fake_run(cmd: str, timeout: int = 30):
+        if "docker ps" in cmd:
+            names = [
+                "victoria-agent",
+                "knowledge_os_orchestrator",
+                "knowledge_os_worker",
+                "knowledge_os-expert-worker-anna-1",
+                "knowledge_os-expert-worker-victoria-1",
+                "knowledge_os-expert-worker-heavy-1",
+                "board-scheduler",
+                "knowledge_rest",
+            ]
+            return 0, "\n".join(f"{n}|Up (healthy)" for n in names), ""
+        if "docker inspect" in cmd:
+            return 0, "", ""
+        if "--scan" in cmd:
+            return 0, "stream:expert_tasks:bleed\n", ""
+        if "XINFO GROUPS stream:expert_tasks:bleed" in cmd:
+            return 0, _xinfo_payload(lag=1473, pending=0, consumers=0), ""
+        if "XINFO GROUPS" in cmd:
+            return 0, _xinfo_payload(lag=0, pending=0, consumers=1), ""
+        if "XLEN" in cmd:
+            return 0, "0", ""
+        return 0, "", ""
+
+    monkeypatch.setenv("EXPERT_STREAM_DEDICATED", "true")
+    monkeypatch.setenv("EXPERT_DEDICATED_WORKERS", "Анна")
+    monkeypatch.setattr(_mod, "run", fake_run)
+    monkeypatch.setattr(
+        _mod,
+        "contract_flags",
+        lambda: {"ok": True, "mode": "observe", "enforce": "0"},
+    )
+    monkeypatch.setattr(
+        _mod,
+        "routing_quality",
+        lambda: {
+            "ok": True,
+            "sufficient_data": True,
+            "status": "evaluated",
+            "events_total_window": 200,
+            "routing_win_rate": 0.9,
+            "decision_regret_rate": 0.05,
+            "latency_p95_ms": 1000,
+        },
+    )
+    monkeypatch.setattr(
+        _mod,
+        "task_kpis",
+        lambda: {"ok": True, "pending": 0, "in_progress": 0},
+    )
+    monkeypatch.setattr(_mod, "model_env_discipline", lambda: {"ok": True, "v35_hits": []})
+    monkeypatch.setattr(_mod, "_contract_flags_match_policy", lambda c, r: True)
+
+    report = _mod.summary_report()
+    observe = report["checks"]["stream_lag_observe"]
+    assert observe["ok"] is True
+    assert observe["severity"] == "warn"
+    assert observe["lag_sum"] == 1473
+    assert observe["bleed_ok"] is False
+    # Huge observe lag must not flip operational_pass.
+    assert report["checks"]["queue_health"]["ok"] is True
+    assert report["operational_pass"] is True

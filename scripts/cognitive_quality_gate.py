@@ -167,29 +167,34 @@ def _contract_flags_match_policy(contract: dict[str, Any], routing: dict[str, An
     return mode == "shadow" and enforce == "0"
 
 
-def queue_health() -> dict[str, Any]:
-    def _to_int(v: str, default: int = 0) -> int:
-        try:
-            return int(v)
-        except Exception:
-            return default
+def _to_int(v: Any, default: int = 0) -> int:
+    try:
+        return int(v)
+    except Exception:
+        return default
 
-    def _parse_xinfo_groups(raw: str) -> list[dict[str, str]]:
-        lines = [x.strip() for x in (raw or "").splitlines() if x.strip()]
-        groups: list[dict[str, str]] = []
-        current: dict[str, str] = {}
-        for i in range(0, len(lines) - 1, 2):
-            key = lines[i]
-            value = lines[i + 1]
-            if key == "name" and current:
-                groups.append(current)
-                current = {}
-            current[key] = value
-        if current:
+
+def _parse_xinfo_groups(raw: str) -> list[dict[str, str]]:
+    lines = [x.strip() for x in (raw or "").splitlines() if x.strip()]
+    groups: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for i in range(0, len(lines) - 1, 2):
+        key = lines[i]
+        value = lines[i + 1]
+        if key == "name" and current:
             groups.append(current)
-        # Filter empty artifacts from malformed outputs.
-        return [g for g in groups if g]
+            current = {}
+        current[key] = value
+    if current:
+        groups.append(current)
+    # Filter empty artifacts from malformed outputs.
+    return [g for g in groups if g]
 
+
+_REDIS_CLI = "docker exec knowledge_os_redis redis-cli -s /data/redis.sock"
+
+
+def queue_health() -> dict[str, Any]:
     dedicated_mode = os.getenv("EXPERT_STREAM_DEDICATED", "1").lower() in ("1", "true", "yes")
     streams = ["expert_tasks:overflow", "expert_tasks"]
     if dedicated_mode:
@@ -206,10 +211,7 @@ def queue_health() -> dict[str, Any]:
     for stream in streams:
         # Bare expert_tasks is legacy under dedicated routing; overflow+dedicated are live.
         legacy_shared = dedicated_mode and stream == "expert_tasks"
-        xinfo_cmd = (
-            "docker exec knowledge_os_redis redis-cli -s /data/redis.sock "
-            f"XINFO GROUPS stream:{stream}"
-        )
+        xinfo_cmd = f"{_REDIS_CLI} XINFO GROUPS stream:{stream}"
         code, out, err = run(xinfo_cmd)
         if code != 0:
             if legacy_shared:
@@ -231,10 +233,7 @@ def queue_health() -> dict[str, Any]:
         groups = _parse_xinfo_groups(out)
         target = next((g for g in groups if g.get("name") == "expert_workers"), None)
         if target is None:
-            xlen_cmd = (
-                "docker exec knowledge_os_redis redis-cli -s /data/redis.sock "
-                f"XLEN stream:{stream}"
-            )
+            xlen_cmd = f"{_REDIS_CLI} XLEN stream:{stream}"
             c2, out2, err2 = run(xlen_cmd)
             xlen = _to_int(out2 or "0", default=0) if c2 == 0 else 0
             # Empty = OK (legacy optional or unused); backlog without group = orphaned → FAIL.
@@ -259,10 +258,7 @@ def queue_health() -> dict[str, Any]:
             # Optional: consumers=0 OK when backlog empty; FAIL only on orphaned backlog.
             xlen = 0
             if consumers < 1:
-                xlen_cmd = (
-                    "docker exec knowledge_os_redis redis-cli -s /data/redis.sock "
-                    f"XLEN stream:{stream}"
-                )
+                xlen_cmd = f"{_REDIS_CLI} XLEN stream:{stream}"
                 c2, out2, _err2 = run(xlen_cmd)
                 xlen = _to_int(out2 or "0", default=0) if c2 == 0 else 0
             empty_backlog = lag == 0 and pending == 0 and xlen == 0
@@ -311,6 +307,107 @@ def queue_health() -> dict[str, Any]:
         "pending": pending_sum,
         "consumers": consumers_min,
         "streams": details,
+    }
+
+
+def stream_lag_observe() -> dict[str, Any]:
+    """Observe-only SCAN of all stream:expert_tasks* keys.
+
+    Reports warn metrics for latent history / lag / orphan bleed.
+    Never flips top-level gate: always returns ok=True (severity=warn when noisy).
+    Never XTRIM/XDEL.
+    """
+    empty: dict[str, Any] = {
+        "ok": True,
+        "severity": "ok",
+        "streams_scanned": 0,
+        "lag_sum": 0,
+        "orphan_idle_count": 0,
+        "lag_with_consumers_count": 0,
+        "orphan_bleed_count": 0,
+        "orphan_idle": [],
+        "lag_with_consumers": [],
+        "orphan_bleed": [],
+        "top_streams": [],
+        "bleed_ok": True,
+    }
+
+    scan_cmd = f"{_REDIS_CLI} --scan --pattern 'stream:expert_tasks*'"
+    code, out, err = run(scan_cmd)
+    if code != 0:
+        return {
+            **empty,
+            "severity": "warn",
+            "error": err or out or "scan_failed",
+        }
+
+    keys = sorted({k.strip() for k in (out or "").splitlines() if k.strip()})
+    orphan_idle: list[dict[str, Any]] = []
+    lag_with_consumers: list[dict[str, Any]] = []
+    orphan_bleed: list[dict[str, Any]] = []
+    lag_sum = 0
+
+    for key in keys:
+        code, gout, _gerr = run(f"{_REDIS_CLI} XINFO GROUPS {key}")
+        if code != 0:
+            continue
+        groups = _parse_xinfo_groups(gout)
+        target = next((g for g in groups if g.get("name") == "expert_workers"), None)
+        if target is None:
+            continue
+
+        lag = _to_int(target.get("lag", "0"))
+        pending = _to_int(target.get("pending", "0"))
+        consumers = _to_int(target.get("consumers", "0"))
+        row: dict[str, Any] = {
+            "stream": key,
+            "group": "expert_workers",
+            "lag": lag,
+            "pending": pending,
+            "consumers": consumers,
+        }
+
+        if consumers == 0 and lag > 0:
+            # True orphan undelivered — warn-only (ok stays True); bleed_ok may be False.
+            row["kind"] = "orphan_bleed"
+            orphan_bleed.append(row)
+            lag_sum += lag
+        elif lag > 0:
+            row["kind"] = "lag_with_consumers"
+            lag_with_consumers.append(row)
+            lag_sum += lag
+        elif consumers == 0 and lag == 0:
+            c2, xout, _ = run(f"{_REDIS_CLI} XLEN {key}")
+            xlen = _to_int(xout or "0") if c2 == 0 else 0
+            if xlen > 0:
+                row["xlen"] = xlen
+                row["kind"] = "orphan_idle"
+                orphan_idle.append(row)
+
+    top_streams = sorted(
+        lag_with_consumers + orphan_bleed,
+        key=lambda r: int(r.get("lag", 0) or 0),
+        reverse=True,
+    )[:10]
+    has_noise = (
+        lag_sum > 0
+        or len(orphan_idle) > 0
+        or len(lag_with_consumers) > 0
+        or len(orphan_bleed) > 0
+    )
+    return {
+        "ok": True,  # observe-only: never fails the gate
+        "severity": "warn" if has_noise else "ok",
+        "streams_scanned": len(keys),
+        "lag_sum": lag_sum,
+        "orphan_idle_count": len(orphan_idle),
+        "lag_with_consumers_count": len(lag_with_consumers),
+        "orphan_bleed_count": len(orphan_bleed),
+        "orphan_idle": orphan_idle,
+        "lag_with_consumers": lag_with_consumers,
+        "orphan_bleed": orphan_bleed,
+        "top_streams": top_streams,
+        "bleed_ok": len(orphan_bleed) == 0,
     }
 
 
@@ -402,6 +499,8 @@ def summary_report() -> dict[str, Any]:
         "model_env_discipline": model_env_discipline(),
         "task_kpis": task_kpis(),
         "queue_health": queue_health(),
+        # Observe-only: warn metrics for all stream:expert_tasks*; not required for gate ok.
+        "stream_lag_observe": stream_lag_observe(),
         "contract_flags": contract_flags(),
         "routing_quality": routing_quality(),
     }
@@ -413,6 +512,7 @@ def summary_report() -> dict[str, Any]:
         and checks["task_kpis"].get("ok", False)
         and checks["queue_health"].get("ok", False)
         and checks["contract_flags"].get("ok", False)
+        # stream_lag_observe intentionally excluded from operational_pass
     )
     cognitive_pass = (
         checks["model_env_discipline"].get("ok", False)
@@ -465,4 +565,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
