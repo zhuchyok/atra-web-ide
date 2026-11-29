@@ -10,6 +10,15 @@ ROOT = Path(__file__).resolve().parents[2]
 _TD = ROOT / "src" / "agents" / "bridge" / "task_detector.py"
 
 
+def _process_env_fact_answer_line() -> int:
+    """1-based line of ``def process_env_fact_answer`` in task_detector.py."""
+    needle = "def process_env_fact_answer"
+    for i, line in enumerate(_TD.read_text(encoding="utf-8").splitlines(), 1):
+        if line.startswith(needle):
+            return i
+    raise AssertionError(f"{needle} not found in {_TD}")
+
+
 def _load():
     os.environ.setdefault("PROJECT_ROOT", str(Path(__file__).resolve().parents[2]))
     spec = importlib.util.spec_from_file_location("task_detector_first_line", _TD)
@@ -483,18 +492,20 @@ def test_next_five_after_line():
 
 def test_context_around_symbol():
     mod = _load()
+    ln = _process_env_fact_answer_line()
     goal = "3 lines before and after process_env_fact_answer in src/agents/bridge/task_detector.py"
     out = mod.multi_grep_line_answer(goal)
     assert out is not None
     assert "process_env_fact_answer" in out
-    assert "task_detector.py:490:" in out
-    # window around 490
-    assert "task_detector.py:487:" in out or "task_detector.py:488:" in out
-    assert "task_detector.py:493:" in out or "task_detector.py:492:" in out
+    assert f"task_detector.py:{ln}:" in out
+    # window around the def line
+    assert f"task_detector.py:{ln - 3}:" in out or f"task_detector.py:{ln - 2}:" in out
+    assert f"task_detector.py:{ln + 3}:" in out or f"task_detector.py:{ln + 2}:" in out
 
 
 def test_git_blame_symbol_line():
     mod = _load()
+    ln = _process_env_fact_answer_line()
     goal = "Blame who wrote process_env_fact_answer in src/agents/bridge/task_detector.py"
     assert mod.multi_grep_line_answer(goal) is None
     assert mod.nth_line_file_answer(goal) is None
@@ -502,7 +513,7 @@ def test_git_blame_symbol_line():
     assert out is not None
     assert "git_blame (no LLM):" in out
     assert "process_env_fact_answer" in out
-    assert " 490)" in out or "490)" in out
+    assert f" {ln})" in out or f"{ln})" in out
 
 
 def test_git_blame_bare_path_needs_window():

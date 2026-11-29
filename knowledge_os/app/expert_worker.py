@@ -4462,9 +4462,7 @@ async def worker_loop():
                                     ack_inprogress_skip=_ack_inprogress_skip,
                                 ):
                                     try:
-                                        await client.xack(
-                                            f"stream:{STREAM_NAME}", GROUP_NAME, _id
-                                        )
+                                        await client.xack(f"stream:{STREAM_NAME}", GROUP_NAME, _id)
                                     except Exception as _xack_err:
                                         logger.warning(
                                             f"⚠️ [WORKER] Failed to xack {_id}: {_xack_err}"

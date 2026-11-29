@@ -2555,12 +2555,7 @@ def format_live_fact_answer(
         if health:
             bits.append(f"health={health}")
         if queue is not None:
-            bits.append(
-                "pending="
-                + str(pending_n)
-                + " in_progress="
-                + str(in_progress_n)
-            )
+            bits.append("pending=" + str(pending_n) + " in_progress=" + str(in_progress_n))
         if ops is not None:
             bits.append(
                 "failed_1h="
