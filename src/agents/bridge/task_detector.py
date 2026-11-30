@@ -868,6 +868,10 @@ def multi_nth_line_answer(goal: str) -> Optional[str]:
 _EVIDENCE_TOOL_MARKERS = (
     "read_file",
     "read file",
+    # [2026-11-30, самоаудит Виктории] «Review scripts/x.py dry-run» не признавался
+    # evidence-задачей → PgBouncer-bleed гвард его пропускал (pair_2026-11-29_21-44-50)
+    "review ",
+    "ревью ",
     "прочитай файл",
     "прочитайте файл",
     "первая строка",
