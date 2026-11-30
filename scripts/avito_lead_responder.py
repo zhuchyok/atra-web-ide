@@ -120,7 +120,7 @@ DOMAIN_WORDS = (
 
 
 DOMAIN_WORDS_LATIN = (
-    "veka rehau kaleva brusbox tatprof aluvet"
+    "veka rehau melke мелке brusbox tatprof aluvet"
 ).split()
 
 
@@ -222,8 +222,8 @@ def template_reply(customer_text: str, item_title: str, last_sent: str = "") -> 
         return ("Здравствуйте! Мы в Чебоксарах, ул. Гражданская, 53 (3 этаж), "
                 "и в Новочебоксарске, ул. Винокурова, 109 (ТД «Слобода»). "
                 "Подскажите ваш район — подскажу, что удобнее.")
-    if has("профи", "veka", "rehau", "века", "рехау", "калева", "kaleva"):
-        return ("Здравствуйте! Работаем с профилями Veka, Rehau, Kaleva и Brusbox — "
+    if has("профи", "veka", "rehau", "века", "рехау", "калева", "melke"):
+        return ("Здравствуйте! Работаем с профилями Veka, Rehau, Melke (Мелке) и Brusbox — "
                 "официальные партнёры, профили сертифицированные. Расскажу подробнее "
                 "о вариантах, если напишете, для чего ищете окна.")
     if has("рассрочк", "кредит", "оплата", "налич", "карт"):
@@ -308,6 +308,9 @@ def main() -> int:
 
     for chat in chats[:10]:  # обрабатываем первые 10 за запуск
         chat_id = chat["id"]
+        if state.get(chat_id, {}).get("manual_hold"):
+            print(f"  ✋ {chat_id[:15]}: ручной режим — автоответ отключён")
+            continue
         ctx = chat.get("context", {})
         val = ctx.get("value", {}) if isinstance(ctx, dict) else {}
         item_title = val.get("title", "?")[:50] if isinstance(val, dict) else "?"
@@ -321,6 +324,14 @@ def main() -> int:
         except Exception as e:
             print(f"ERR messages {chat_id[:15]}: {e}")
             continue
+        # v3 возвращает «новые сверху» — сортируем хронологически, иначе
+        # история диалога берёт самые СТАРЫЕ сообщения и Татьяна отвечает
+        # как в первый раз (баг 25.11: проигнорировала детали клиента)
+        msgs = sorted(
+            msgs,
+            key=lambda m: str(m.get("created_ts") or m.get("created") or ""),
+            reverse=True,
+        )[::-1]
 
         # последнее сообщение от клиента
         # ВАЖНО: в v3 API поле author отсутствует — направление только в direction
@@ -425,6 +436,14 @@ def main() -> int:
         # (полный 14к-документ замедляет prefill и не нужен в single-turn)
         prompt_path = REPO / "docs" / "AVITO_TATYANA_PROMPT_SHORT.md"
         tatyana_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+        # FAQ-копилка: курированные примеры реальных Q&A (docs/AVITO_TATYANA_FAQ.md)
+        faq_path = REPO / "docs" / "AVITO_TATYANA_FAQ.md"
+        if faq_path.exists():
+            faq_text = faq_path.read_text(encoding="utf-8")
+            start = faq_text.find("## ПРИМЕРЫ")
+            end = faq_text.find("## УРОКИ")
+            if start >= 0 and end > start:
+                tatyana_prompt += "\n\nПримеры хороших ответов из практики (следуй стилю):\n" + faq_text[start:end]
 
         anti_rules = (
             "СТРОЙКА АНТИ-ВЫДУМКИ:\n"
@@ -435,7 +454,12 @@ def main() -> int:
         )
         sys_prompt = (
             "Ты — Татьяна, специалист по остеклению. "
-            "Отвечай коротко (2-3 предложения), тепло и профессионально."
+            "Отвечай коротко (2-3 предложения), тепло и профессионально. "
+            "ВАЖНО: начинай ответ по СУТИ вопроса клиента, а не с приветствия — "
+            "'Здравствуйте' пиши только если клиент написал первым в чате. "
+            "НИКОГДА не начинай два ответа подряд одинаково. "
+            "ЕСЛИ клиент уже назвал детали (размеры, цвет, монтаж) — не переспрашивай их, "
+            "а подтверди: 'Записала: [детали]. Передаю в расчёт — смету пришлю в ближайшее время.'"
             + "\n\n" + tatyana_prompt
             + "\n\n" + anti_rules
         )
@@ -472,14 +496,24 @@ def main() -> int:
             # контекст диалога: последние 6 сообщений чата (клиент видел прошлые ответы!)
             # атрибуция по direction (in = клиент, out = мы); чистим «Татьяна:» префиксы
             history_lines = []
-            for m in msgs[-6:]:
+            for m in msgs[-16:]:
                 txt = str(m.get("content", {}).get("text", "")).strip()
                 if not txt or txt.startswith("[Системное сообщение]"):
                     continue
                 txt = re.sub(r"^Татьяна:\s*", "", txt)
                 who = "Клиент" if m.get("direction") == "in" else "Татьяна"
-                history_lines.append(f"- {who}: {txt[:150]}")
+                history_lines.append(f"- {who}: {txt[:200]}")
+            # исходный запрос клиента (первое сообщение) — всегда в контексте
+            first_in = ""
+            for m in msgs:
+                if m.get("direction") == "in":
+                    t0 = str(m.get("content", {}).get("text", "")).strip()
+                    if t0 and not t0.startswith("[Системное сообщение]"):
+                        first_in = t0[:200]
+                        break
             history = "\n".join(history_lines)
+            if first_in and f"- Клиент: {first_in[:60]}" not in history:
+                history = f"- Клиент (первый запрос): {first_in}\n" + history
             mlx_prompt = (sys_prompt
                 + ("\n\nИстория диалога (хронология). ЕСЛИ КЛИЕНТ УЖЕ НАЗВАЛ РАЗМЕРЫ — НЕ СПРАШИВАЙ РАЗМЕРЫ ПОВТОРНО: "
                    "поблагодари, скажи что передаёшь запрос в расчётный отдел и расчёт подготовят в ближайшее время. "
