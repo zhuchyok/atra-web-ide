@@ -14,8 +14,10 @@ Guards (abort entirely — no classify for apply, dry-run reports abort):
 Apply path: XDEL msg ids in batches — never XTRIM MINID
   (XTRIM would delete without per-msg classify).
 
-Streams (fixed set):
-  Анастасия, Дмитрий, Алексей, Адриан, Георгий, Ирина
+Streams (fixed set, 18):
+  Анастасия, Дмитрий, Алексей, Адриан, Георгий, Ирина,
+  Артур, Натан, Вероника, Виктор, Макс, Артем,
+  Александр, Марк, Елена, Наталья, Станислав, Кирилл
   → stream:expert_tasks:<name>
 
 Usage:
@@ -35,7 +37,26 @@ from collections import Counter
 from typing import Any
 from uuid import UUID
 
-EXPERTS = ("Анастасия", "Дмитрий", "Алексей", "Адриан", "Георгий", "Ирина")
+EXPERTS = (
+    "Анастасия",
+    "Дмитрий",
+    "Алексей",
+    "Адриан",
+    "Георгий",
+    "Ирина",
+    "Артур",
+    "Натан",
+    "Вероника",
+    "Виктор",
+    "Макс",
+    "Артем",
+    "Александр",
+    "Марк",
+    "Елена",
+    "Наталья",
+    "Станислав",
+    "Кирилл",
+)
 GROUP = "expert_workers"
 REDIS = ["docker", "exec", "knowledge_os_redis", "redis-cli", "-s", "/data/redis.sock"]
 PG = [
