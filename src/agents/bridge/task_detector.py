@@ -10,9 +10,12 @@ veronica / department_heads / enhanced — для выбора обработч�
 """
 
 import hashlib
+import logging
 import os
 import re
-from typing import Optional
+from typing import List, Optional
+
+_log = logging.getLogger(__name__)
 
 # Curator/chat fixed-token probes ("Reply YES only", "Fact: … Reply YES").
 # Must match mid-string too: pair goals put YES after tip text that often
@@ -1792,6 +1795,70 @@ _PGBOUNCER_BLEED_RE = re.compile(
 def looks_like_pgbouncer_recipe(text: str) -> bool:
     """True if answer drifted into sticky PgBouncer/6432 runbook."""
     return bool(_PGBOUNCER_BLEED_RE.search(text or ""))
+
+
+# B+: allow recall of recipe-like chunks only when the *user* asked about DB pool.
+# No bare \bpool\b — EXPERT_POOL_MODE must not free-pass sticky TZ.
+_PGBOUNCER_RECALL_ALLOW_RE = re.compile(
+    r"pgbouncer|pgbounce|default_pool_size|6432|pgbouncer\.ini|\bpool_mode\b|\bpool_size\b",
+    re.IGNORECASE,
+)
+
+
+def _ltm_pgbouncer_filter_enabled() -> bool:
+    v = (os.getenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1") or "1").strip().lower()
+    return v not in ("0", "false", "off", "no")
+
+
+def user_allows_pgbouncer_recall(user_text: str) -> bool:
+    """True when original user text is about PgBouncer/6432/pool_size (not bare 'pool')."""
+    return bool(_PGBOUNCER_RECALL_ALLOW_RE.search(user_text or ""))
+
+
+def filter_pgbouncer_recall_chunks(
+    chunks: List[str],
+    user_text: str,
+    *,
+    source: str = "recall",
+) -> List[str]:
+    """Drop recipe-like recall chunks unless user text allows or env filter is off."""
+    items = [c for c in (chunks or []) if c is not None]
+    if not _ltm_pgbouncer_filter_enabled():
+        return list(items)
+    if user_allows_pgbouncer_recall(user_text):
+        return list(items)
+    kept: List[str] = []
+    dropped = 0
+    for c in items:
+        if looks_like_pgbouncer_recipe(str(c)):
+            dropped += 1
+            continue
+        kept.append(c)
+    if dropped:
+        _log.info(
+            "[VICTORIA_BLEED] LTM/recall filtered %s source=%s",
+            dropped,
+            source or "recall",
+        )
+    return kept
+
+
+def filter_pgbouncer_recall_joined(
+    text: str,
+    user_text: str,
+    sep: str = "\n\n",
+    *,
+    source: str = "recall",
+) -> str:
+    """Split joined recall blob, filter chunks, rejoin. All-drop → empty string."""
+    raw = text or ""
+    if not raw.strip():
+        return ""
+    parts = raw.split(sep)
+    kept = filter_pgbouncer_recall_chunks(parts, user_text, source=source)
+    if not kept:
+        return ""
+    return sep.join(kept)
 
 
 _GREP_LINE_GOAL_RE = re.compile(

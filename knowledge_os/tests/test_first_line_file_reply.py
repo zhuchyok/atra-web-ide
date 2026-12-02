@@ -635,6 +635,82 @@ def test_looks_like_pgbouncer_recipe():
     assert not mod.looks_like_pgbouncer_recipe("Facts before conclusions. KISS.")
 
 
+_RECIPE = "Принято. Переходим к исполнению ТЗ по PgBouncer (порт 6432)."
+_CLEAN = "Facts before conclusions. cursor_method: evidence first."
+
+
+def test_pgbouncer_recall_unrelated_drops(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE, _CLEAN], "stream lag redis")
+    assert out == [_CLEAN]
+    assert not any(mod.looks_like_pgbouncer_recipe(x) for x in out)
+
+
+def test_pgbouncer_recall_pgbouncer_goal_keeps(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    out = mod.filter_pgbouncer_recall_chunks(
+        [_RECIPE], "подними default_pool_size в pgbouncer"
+    )
+    assert out == [_RECIPE]
+
+
+def test_pgbouncer_recall_bare_pool_drops(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    assert not mod.user_allows_pgbouncer_recall("EXPERT_POOL_MODE overflow pool")
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE], "EXPERT_POOL_MODE overflow pool")
+    assert out == []
+
+
+def test_pgbouncer_recall_6432_only_in_chunk_drops(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE], "почему stream lag")
+    assert out == []
+
+
+def test_pgbouncer_recall_port_6432_keeps(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    assert mod.user_allows_pgbouncer_recall("что слушает порт 6432")
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE], "что слушает порт 6432")
+    assert out == [_RECIPE]
+
+
+def test_pgbouncer_recall_mutated_goal_must_not_allow(monkeypatch):
+    """Allow probe is clean user text — mutated goal with recipe must not widen allow."""
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    mutated_goal = f"ОПЫТ:\n- {_RECIPE}\n\nТЕКУЩИЙ ЗАПРОС: факт по health"
+    user = "факт по health"
+    assert mod.user_allows_pgbouncer_recall(mutated_goal)
+    assert not mod.user_allows_pgbouncer_recall(user)
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE], user)
+    assert out == []
+
+
+def test_pgbouncer_recall_env_off_passthrough(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "0")
+    mod = _load()
+    out = mod.filter_pgbouncer_recall_chunks([_RECIPE], "stream lag redis")
+    assert out == [_RECIPE]
+    joined = mod.filter_pgbouncer_recall_joined(
+        f"{_CLEAN}\n\n{_RECIPE}", "stream lag", sep="\n\n"
+    )
+    assert _RECIPE in joined
+
+
+def test_pgbouncer_recall_joined_omni_sep(monkeypatch):
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    blob = f"{_CLEAN}\n---\n{_RECIPE}"
+    out = mod.filter_pgbouncer_recall_joined(blob, "health only", sep="\n---\n")
+    assert out == _CLEAN
+    assert "PgBouncer" not in out
+
+
 def test_evidence_goal_detects_cursor_method_for_bleed_gate():
     mod = _load()
     assert mod.is_evidence_tool_goal(

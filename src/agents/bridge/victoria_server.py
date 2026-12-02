@@ -1534,6 +1534,8 @@ from src.agents.bridge.task_detector import (
     file_compare_answer,
     file_exists_answer,
     file_summarize_answer,
+    filter_pgbouncer_recall_chunks,
+    filter_pgbouncer_recall_joined,
     first_line_file_answer,
     fixed_token_reply_answer,
     format_live_fact_answer,
@@ -7176,6 +7178,10 @@ def _check_ambiguity(goal: str, category: str, restated: str) -> bool:
         "lag(",
         "split_part",
         "import ",
+        "review ",
+        "ревью ",
+        "dry-run",
+        "dry run",
         "запусти скрипт",
         "выполни код",
         "напиши скрипт",
@@ -7768,7 +7774,11 @@ async def _get_task_memory_from_db(session_id: str) -> str:
 
 
 async def _get_long_term_memory_context(
-    session_id: str, project_context: str, limit: int = 5
+    session_id: str,
+    project_context: str,
+    limit: int = 5,
+    *,
+    user_text: str = "",
 ) -> str:
     """Долгосрочная память по (session_id, project_context) для блока «Ранее по этому проекту/пользователю». При ошибке — пустая строка."""
     if not LONG_TERM_MEMORY_ENABLED or not project_context:
@@ -7815,6 +7825,11 @@ async def _get_long_term_memory_context(
                         user_key, project_context or "unknown", limit=limit, max_chars=600
                     )
 
+                ctx = (ctx or "").strip()
+                if ctx:
+                    ctx = filter_pgbouncer_recall_joined(
+                        ctx, user_text or "", source="ltm"
+                    )
                 return (ctx or "").strip()
             except ImportError:
                 continue
@@ -9350,7 +9365,10 @@ async def _run_task_background(
                     context_with_history["task_memory"] = task_mem
                 if LONG_TERM_MEMORY_ENABLED:
                     long_term = await _get_long_term_memory_context(
-                        session_id, project_context, limit=5
+                        session_id,
+                        project_context,
+                        limit=5,
+                        user_text=goal_for_exec or "",
                     )
                     if long_term:
                         context_with_history["long_term_memory"] = long_term
@@ -13327,7 +13345,10 @@ async def run_task(
                                 context_with_history["task_memory"] = task_mem
                             if LONG_TERM_MEMORY_ENABLED:
                                 long_term = await _get_long_term_memory_context(
-                                    body.session_id or "", project_context, limit=5
+                                    body.session_id or "",
+                                    project_context,
+                                    limit=5,
+                                    user_text=restated_goal or "",
                                 )
                                 if long_term:
                                     context_with_history["long_term_memory"] = long_term
@@ -13337,7 +13358,10 @@ async def run_task(
                             and "long_term_memory" not in context_with_history
                         ):
                             long_term = await _get_long_term_memory_context(
-                                body.session_id or "", project_context, limit=5
+                                body.session_id or "",
+                                project_context,
+                                limit=5,
+                                user_text=restated_goal or "",
                             )
                             if long_term:
                                 context_with_history["long_term_memory"] = long_term
@@ -14785,7 +14809,9 @@ async def chat_completions(request: ChatCompletionRequest, req: Request):
             if is_evidence_tool_goal(exp_probe):
                 logger.info("🧠 [OPENAI-API] Experience lessons skipped (evidence-tool goal)")
             else:
-                exp_lessons = await _fetch_experience_lessons(exp_probe, 3)
+                exp_lessons = await _fetch_experience_lessons(
+                    exp_probe, 3, user_text=_user_msg_text or ""
+                )
                 if exp_lessons:
                     exp_block = "ОПЫТ:\n" + "\n".join(f"- {lesson}" for lesson in exp_lessons)
                     if len(exp_block) > 600:
@@ -14826,6 +14852,12 @@ async def chat_completions(request: ChatCompletionRequest, req: Request):
                     project_context=task_req.project_context or "unknown",
                     limit=5,
                 )
+                if memory_context:
+                    memory_context = filter_pgbouncer_recall_joined(
+                        memory_context,
+                        _user_msg_text or "",
+                        source="ltm_chat",
+                    )
                 if memory_context:
                     logger.info(
                         f"🧠 [OPENAI-API] LongTermMemory found: {len(memory_context)} chars"
@@ -14904,6 +14936,13 @@ async def chat_completions(request: ChatCompletionRequest, req: Request):
                         flags=re.DOTALL | re.IGNORECASE,
                     )
                     knowledge_text = knowledge_text.strip()
+                    if knowledge_text:
+                        knowledge_text = filter_pgbouncer_recall_joined(
+                            knowledge_text,
+                            _user_msg_text or "",
+                            sep="\n---\n",
+                            source="omni_rag",
+                        )
                     if knowledge_text:
                         logger.info(
                             f"📚 [OPENAI-API] Omni-RAG: Found {len(rag_res['results'])} relevant nodes"
@@ -16666,7 +16705,9 @@ async def autonomous_code(request: dict):
     }
 
 
-async def _fetch_experience_lessons(goal_text: str, limit: int = 3) -> list:
+async def _fetch_experience_lessons(
+    goal_text: str, limit: int = 3, *, user_text: str = ""
+) -> list:
     """[v3.4] Top-3 релевантных опыта (kind=experience) из knowledge_nodes."""
     if is_evidence_tool_goal(goal_text or ""):
         return []
@@ -16688,7 +16729,11 @@ async def _fetch_experience_lessons(goal_text: str, limit: int = 3) -> list:
             # No newest-fallback: sticky PgBouncer/infra lessons on tsquery miss.
         finally:
             await conn.close()
-        return [str(r["content"])[:300] for r in rows]
+        lessons = [str(r["content"])[:300] for r in rows]
+        # Allow probe = user_text only (never goal_text — may already contain ОПЫТ/LTM).
+        return filter_pgbouncer_recall_chunks(
+            lessons, user_text or "", source="experience"
+        )
     except Exception as e:  # noqa: BLE001
         logging.debug("experience fetch failed: %s", e)
         return []
