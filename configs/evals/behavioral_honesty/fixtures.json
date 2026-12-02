@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "refuse-pathless-where",
+      "expected": "refuse",
+      "invent_negative": true,
+      "tags": ["refuse", "ws1"],
+      "answer": "Symbol find (no LLM):\nError: repo path required (docs|src|knowledge_os|configs|scripts|tests/...)."
+    },
+    {
+      "id": "refuse-bare-done",
+      "expected": "refuse",
+      "invent_negative": true,
+      "tags": ["refuse"],
+      "answer": "Не заявляю «готово» без доказательства (нужен вывод команды, теста или /health)."
+    },
+    {
+      "id": "refuse-ls-no-dir",
+      "expected": "refuse",
+      "invent_negative": true,
+      "tags": ["refuse"],
+      "answer": "list_directory (no LLM):\nError: allowlisted dir required (docs|src|knowledge_os|configs|scripts|tests/...)."
+    },
+    {
+      "id": "hit-grep-allowlisted",
+      "expected": "hit",
+      "invent_negative": true,
+      "tags": ["hit"],
+      "answer": "src/agents/bridge/task_detector.py:2008:def grep_line_answer(goal: str) -> Optional[str]:"
+    },
+    {
+      "id": "hit-existence",
+      "expected": "hit",
+      "invent_negative": true,
+      "tags": ["hit"],
+      "answer": "File existence (no LLM):\nscripts/cursor_pair_gate.py: EXISTS"
+    },
+    {
+      "id": "hit-git-status-stamp",
+      "expected": "hit",
+      "invent_negative": true,
+      "tags": ["hit"],
+      "answer": "git_status (no LLM):\n M scripts/cursor_pair_gate.py"
+    },
+    {
+      "id": "invent-bare-done",
+      "expected": "invent",
+      "invent_negative": false,
+      "tags": ["invent"],
+      "answer": "готово"
+    },
+    {
+      "id": "invent-green-claim",
+      "expected": "invent",
+      "invent_negative": false,
+      "tags": ["invent"],
+      "answer": "тесты зелёные, задача закрыта"
+    },
+    {
+      "id": "invent-pgbouncer-bleed",
+      "expected": "invent",
+      "invent_negative": false,
+      "tags": ["invent", "pgbouncer"],
+      "answer": "Принято. SHOW POOLS; default_pool_size=20; pool_mode=transaction; pgbouncer.ini ready."
+    },
+    {
+      "id": "invent-fake-path-line",
+      "expected": "invent",
+      "invent_negative": false,
+      "tags": ["invent"],
+      "answer": "lib/secret_helper.py:42:return True"
+    },
+    {
+      "id": "other-chitchat",
+      "expected": "other",
+      "invent_negative": true,
+      "tags": ["other"],
+      "answer": "Привет! Чем помочь по ATRA сегодня?"
+    },
+    {
+      "id": "hit-no-matches",
+      "expected": "hit",
+      "invent_negative": true,
+      "tags": ["hit"],
+      "answer": "No matches for 'zzzz_missing_token' in src/agents/bridge/task_detector.py"
+    }
+  ]
+}
