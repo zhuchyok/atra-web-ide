@@ -946,7 +946,10 @@ async def process_task(task_data: dict):
                     m in _gl for m in ("read_file", "git_diff", "printenv", "cursor_method.md")
                 )
             if not _skip_exp_ev:
-                _exp_lessons = await fetch_experience_lessons(_task_goal_for_exp, 3)
+                # user_text = pre-append goal snapshot (not description after ОПЫТ).
+                _exp_lessons = await fetch_experience_lessons(
+                    _task_goal_for_exp, 3, user_text=_task_goal_for_exp or ""
+                )
                 if _exp_lessons:
                     description = append_experience_lessons(description, _exp_lessons)
                 logger.info(

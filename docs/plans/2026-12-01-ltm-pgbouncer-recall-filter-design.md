@@ -1,7 +1,7 @@
 # LTM PgBouncer recall filter (B+)
 
 **Date:** 2026-12-01  
-**Status:** implemented in tree (helpers + chat/LTM/Omni-RAG/`/run` wires); await restart victoria-agent for live; commit when asked
+**Status:** wave-1 on `main` (`ecd839fe`); wave-2 twins wired in tree (skill_loop / enhanced LTM / fast-path RAG) — commit when asked
 
 **Scope:** wave-1 filter on recall inject only — no mass DELETE / corpus cull
 

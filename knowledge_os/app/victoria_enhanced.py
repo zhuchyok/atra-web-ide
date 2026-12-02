@@ -476,11 +476,28 @@ class VictoriaEnhanced:
             ltm = get_ltm()
             memories = await ltm.recall_memories(goal)
             if memories:
-                ltm_context = "\n📜 [LONG-TERM MEMORY]:\n"
-                for m in memories:
-                    ltm_context += f"- {m['content'][:500]}\n"
-                # TODO: Convert f-string to %s formatting for performance
-                logger.info(f"🧠 [VICTORIA] Recalled {len(memories)} memories for goal.")
+                contents = [str(m.get("content") or "")[:500] for m in memories]
+                try:
+                    from src.agents.bridge.task_detector import (
+                        filter_pgbouncer_recall_chunks,
+                    )
+
+                    # Allow probe = solve goal (not post-LTM context). Prefer
+                    # kwargs user_text when callers pass original utterance.
+                    _allow = str(kwargs.get("user_text") or goal or "")
+                    contents = filter_pgbouncer_recall_chunks(
+                        contents, _allow, source="ltm_enhanced"
+                    )
+                except Exception as filt_err:  # noqa: BLE001
+                    logger.debug("LTM pgbouncer filter skipped: %s", filt_err)
+                if contents:
+                    ltm_context = "\n📜 [LONG-TERM MEMORY]:\n"
+                    for c in contents:
+                        ltm_context += f"- {c}\n"
+                    logger.info(
+                        "🧠 [VICTORIA] Recalled %s memories for goal.",
+                        len(contents),
+                    )
         except Exception as ltm_err:
             # TODO: Convert f-string to %s formatting for performance
             logger.debug(f"LTM recall failed: {ltm_err}")

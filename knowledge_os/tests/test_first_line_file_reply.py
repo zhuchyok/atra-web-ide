@@ -711,6 +711,23 @@ def test_pgbouncer_recall_joined_omni_sep(monkeypatch):
     assert "PgBouncer" not in out
 
 
+def test_wave2_pgbouncer_wires_present():
+    """Wave-2 twins must call the shared B+ helper (source tags)."""
+    vs = (ROOT / "src" / "agents" / "bridge" / "victoria_server.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="fast_rag"' in vs
+    enh = (ROOT / "knowledge_os" / "app" / "victoria_enhanced.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="ltm_enhanced"' in enh
+    skill = (ROOT / "knowledge_os" / "app" / "skill_experience_loop.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="skill_experience"' in skill
+    assert "user_text: str = \"\"" in skill or "user_text: str = ''" in skill
+
+
 def test_evidence_goal_detects_cursor_method_for_bleed_gate():
     mod = _load()
     assert mod.is_evidence_tool_goal(

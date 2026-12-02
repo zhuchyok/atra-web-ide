@@ -83,6 +83,34 @@ def test_expert_worker_wires_skill_loop_read_and_write():
     assert "fetch_experience_lessons" in src
     assert "append_experience_lessons" in src
     assert "maybe_commit_expert_experience" in src
+    assert "user_text=_task_goal_for_exp" in src
+
+
+@pytest.mark.asyncio
+async def test_fetch_experience_lessons_filters_pgbouncer_recipe(monkeypatch):
+    """Wave-2: unrelated user_text drops sticky PgBouncer experience rows."""
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    from app import skill_experience_loop as loop
+
+    recipe = "Принято. Переходим к исполнению ТЗ по PgBouncer (порт 6432)."
+    clean = "Facts before conclusions. KISS."
+
+    class _FakeConn:
+        async def fetch(self, *_a, **_k):
+            return [{"content": recipe}, {"content": clean}]
+
+        async def close(self):
+            return None
+
+    async def _connect(*_a, **_k):
+        return _FakeConn()
+
+    with patch.object(loop.asyncpg, "connect", new=_connect):
+        out = await loop.fetch_experience_lessons(
+            "stream lag", 3, user_text="stream lag redis"
+        )
+    assert out == [clean]
+    assert all("pgbouncer" not in x.lower() for x in out)
 
 
 def test_fetch_sql_uses_russian_tsquery_matching_trigger():

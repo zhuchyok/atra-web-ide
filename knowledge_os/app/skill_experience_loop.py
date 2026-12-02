@@ -45,7 +45,11 @@ def append_experience_lessons(description: str, lessons: List[str]) -> str:
 
 
 async def fetch_experience_lessons(
-    goal_text: str, limit: int = 3, *, dsn: Optional[str] = None
+    goal_text: str,
+    limit: int = 3,
+    *,
+    dsn: Optional[str] = None,
+    user_text: str = "",
 ) -> List[str]:
     """Top-N relevant experience rows from knowledge_nodes (kind=experience)."""
     goal = (goal_text or "").strip()
@@ -70,7 +74,20 @@ async def fetch_experience_lessons(
             # No newest-fallback — miss must not inject unrelated infra recipes.
         finally:
             await conn.close()
-        return [str(r["content"])[:300] for r in rows]
+        lessons = [str(r["content"])[:300] for r in rows]
+        # B+ wave-2: allow probe = user_text only (never goal_text after enrichment).
+        try:
+            try:
+                from task_detector import filter_pgbouncer_recall_chunks
+            except ImportError:
+                from src.agents.bridge.task_detector import filter_pgbouncer_recall_chunks
+
+            return filter_pgbouncer_recall_chunks(
+                lessons, user_text or "", source="skill_experience"
+            )
+        except Exception as filt_err:  # noqa: BLE001
+            logger.debug("skill-loop pgbouncer filter skipped: %s", filt_err)
+            return lessons
     except Exception as e:  # noqa: BLE001
         logger.debug("experience fetch failed: %s", e)
         return []

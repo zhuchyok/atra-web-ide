@@ -15544,6 +15544,13 @@ async def chat_completions(request: ChatCompletionRequest, req: Request):
                     )
                     if rag_context_usable(_rag_res):
                         _rag_context = (_rag_res.get("result_text") or "")[:1500]
+                        if _rag_context:
+                            _rag_context = filter_pgbouncer_recall_joined(
+                                _rag_context,
+                                _user_msg_text or "",
+                                sep="\n---\n",
+                                source="fast_rag",
+                            )
                 except Exception:
                     pass
             elif _is_simple_q:
