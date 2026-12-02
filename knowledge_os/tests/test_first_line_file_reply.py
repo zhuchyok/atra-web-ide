@@ -388,6 +388,29 @@ def test_pathless_where_can_refuse():
     assert "repo path required" in out
 
 
+def test_pathless_weak_marker_falls_through():
+    """WS1: conversational / 'is about' must not steal turn as Symbol-find Error."""
+    mod = _load()
+    for goal in (
+        "B filter unless goal is about pgbouncer/6432/pool",
+        "Explain recursion briefly",
+        "Who are you as Team Lead of ATRA?",
+        "Vote only: A always-filter, B filter unless goal is about pool",
+    ):
+        assert mod.multi_grep_line_answer(goal) is None, goal
+
+
+def test_is_token_in_path_still_locates():
+    """Narrower 'is … in' still opens multi_grep when path is present."""
+    mod = _load()
+    goal = (
+        "Is process_env_fact_answer in src/agents/bridge/task_detector.py"
+    )
+    out = mod.multi_grep_line_answer(goal)
+    assert out is not None
+    assert "process_env_fact_answer" in out
+
+
 def test_first_eleven_word_now_works():
     mod = _load()
     out = mod.line_range_file_answer(

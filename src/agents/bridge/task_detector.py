@@ -2067,22 +2067,22 @@ def multi_grep_line_answer(goal: str) -> Optional[str]:
         and not _ctx_ask
     ):
         return None
-    if not any(
+    # Strong locate: pathless → Error (block LLM invent). Weak (explain/is about/…)
+    # without a repo path → None so chat falls through instead of Symbol-find steal.
+    _strong_locate = any(
         x in gl
         for x in (
             "найди",
             "find ",
             "where ",
             "where is",
+            "where can",
             "locate ",
             "search for",
             "grep",
             "rg ",
             "где ",
             "в файлах",
-            "объясни",
-            "explain ",
-            "what does",
             "quote the",
             "line with",
             "на какой стро",
@@ -2099,25 +2099,35 @@ def multi_grep_line_answer(goal: str) -> Optional[str]:
             "definition of",
             "declaration of",
             "highlight ",
-            "contain",
-            "mentioned",
-            "context",
-            "surrounding",
-            "before and after",
-            "is ",
-            "exist",
             "line number",
             "quote line",
             "report path",
+            "mentioned",
+            "surrounding",
+            "before and after",
         )
-    ):
+    ) or bool(re.search(r"\bis\s+\S+\s+(?:defined\s+)?in\b", gl))
+    _weak_locate = any(
+        x in gl
+        for x in (
+            "объясни",
+            "explain ",
+            "what does",
+            "contain",
+            "context",
+            "exist",
+        )
+    )
+    if not (_strong_locate or _weak_locate):
         return None
     if not paths:
-        return (
-            "Symbol find (no LLM):\n"
-            "Error: repo path required "
-            "(docs|src|knowledge_os|configs|scripts|tests/...)."
-        )
+        if _strong_locate:
+            return (
+                "Symbol find (no LLM):\n"
+                "Error: repo path required "
+                "(docs|src|knowledge_os|configs|scripts|tests/...)."
+            )
+        return None
     pat_m = re.search(r"['\"]([^'\"]{2,120})['\"]", g)
     if not pat_m:
         pat_m = re.search(
