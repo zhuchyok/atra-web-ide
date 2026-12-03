@@ -104,7 +104,18 @@ async def get_knowledge_context_veronica(goal: str, limit: int = 5) -> str:
                     (row["content"][:200] + "...") if len(row["content"]) > 200 else row["content"]
                 )
                 out += f"- {content}\n"
-            return out
+            try:
+                from task_detector import filter_pgbouncer_recall_joined
+            except ImportError:
+                try:
+                    from src.agents.bridge.task_detector import (
+                        filter_pgbouncer_recall_joined,
+                    )
+                except ImportError:
+                    return out
+            return filter_pgbouncer_recall_joined(
+                out, goal or "", sep="\n- ", source="veronica_rag"
+            )
     except Exception as e:
         logger.debug(f"Veronica: поиск знаний: {e}")
         return ""

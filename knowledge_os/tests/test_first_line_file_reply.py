@@ -740,6 +740,7 @@ def test_wave2_pgbouncer_wires_present():
         encoding="utf-8"
     )
     assert 'source="fast_rag"' in vs
+    assert 'source="run_rag"' in vs
     enh = (ROOT / "knowledge_os" / "app" / "victoria_enhanced.py").read_text(
         encoding="utf-8"
     )
@@ -749,6 +750,35 @@ def test_wave2_pgbouncer_wires_present():
     )
     assert 'source="skill_experience"' in skill
     assert "user_text: str = \"\"" in skill or "user_text: str = ''" in skill
+    ai_core = (ROOT / "knowledge_os" / "app" / "ai_core.py").read_text(encoding="utf-8")
+    assert 'source="ai_core_rag"' in ai_core
+    veronica = (ROOT / "src" / "agents" / "bridge" / "server.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="veronica_rag"' in veronica
+    pipeline = (ROOT / "knowledge_os" / "app" / "ai_pipeline.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="ai_pipeline_wisdom"' in pipeline
+    assert 'source="ai_pipeline_mentorship"' in pipeline
+    exp = (ROOT / "knowledge_os" / "app" / "experience_retriever.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'source="experience_retriever"' in exp
+
+
+def test_pgbouncer_recall_joined_run_rag_sep(monkeypatch):
+    """Planner/run_rag sep \\n- must drop sticky recipes on unrelated goals."""
+    monkeypatch.setenv("VICTORIA_LTM_PGBOUNCER_FILTER", "1")
+    mod = _load()
+    header = "\n--- РЕЛЕВАНТНЫЕ ЗНАНИЯ ИЗ БАЗЫ (RAG) ---\n"
+    blob = f"{header}- {_CLEAN}\n- {_RECIPE}\n"
+    out = mod.filter_pgbouncer_recall_joined(
+        blob, "redis stream lag only", sep="\n- ", source="run_rag"
+    )
+    assert _CLEAN in out
+    assert "PgBouncer" not in out
+    assert _RECIPE not in out
 
 
 def test_evidence_goal_detects_cursor_method_for_bleed_gate():

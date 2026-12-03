@@ -2952,7 +2952,9 @@ class VictoriaAgent(BaseAgent):
                         evicted += 1
             cached = await _rag_cache_get(rag_cache_key)
             if cached is not None:
-                return cached
+                return filter_pgbouncer_recall_joined(
+                    cached, goal or "", sep="\n- ", source="run_rag"
+                )
 
         def _format_content(
             row_content: str, index: int, is_vector: bool, similarity: float
@@ -3025,7 +3027,9 @@ class VictoriaAgent(BaseAgent):
                         if context.count("\n") > 1:
                             if ttl_sec > 0 and rag_cache_key:
                                 await _rag_cache_set(rag_cache_key, context, ttl_sec)
-                            return context
+                            return filter_pgbouncer_recall_joined(
+                                context, goal or "", sep="\n- ", source="run_rag"
+                            )
             # Fallback: текстовый поиск (без similarity — все сниппеты)
             async with pool.acquire() as conn:
                 rows = await conn.fetch(
@@ -3051,7 +3055,9 @@ class VictoriaAgent(BaseAgent):
                             context += f"- {use}\n"
                     if context and ttl_sec > 0 and rag_cache_key:
                         await _rag_cache_set(rag_cache_key, context, ttl_sec)
-                    return context
+                    return filter_pgbouncer_recall_joined(
+                        context, goal or "", sep="\n- ", source="run_rag"
+                    )
         except Exception as e:
             logger.warning(
                 "Ошибка поиска знаний: %s: %r", type(e).__name__, e

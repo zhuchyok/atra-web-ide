@@ -257,10 +257,28 @@ async def inject_context_enrichment(
                         "SELECT content FROM knowledge_nodes WHERE metadata->>'type' = 'meta_wisdom' AND is_verified = TRUE AND content NOT LIKE '%job_id%' AND content NOT LIKE '%''status'': ''processing''%' ORDER BY created_at DESC LIMIT 2"
                     )
                     if rows:
-                        texts = "\n".join(f"- {r['content'][:150]}" for r in rows)
-                        result["meta_wisdom"] = f"\n### 🏛 СТРАТЕГИИ:\n{texts}\n"
-                        # TODO: Convert f-string to %s formatting for performance
-                        logger.info(f"🏛 [WISDOM] Injected {len(rows)} meta-strategies (compact)")
+                        try:
+                            try:
+                                from task_detector import filter_pgbouncer_recall_chunks
+                            except ImportError:
+                                from src.agents.bridge.task_detector import (
+                                    filter_pgbouncer_recall_chunks,
+                                )
+
+                            chunks = filter_pgbouncer_recall_chunks(
+                                [str(r["content"] or "")[:150] for r in rows],
+                                user_part or "",
+                                source="ai_pipeline_wisdom",
+                            )
+                        except Exception:
+                            chunks = [str(r["content"] or "")[:150] for r in rows]
+                        if chunks:
+                            texts = "\n".join(f"- {c}" for c in chunks)
+                            result["meta_wisdom"] = f"\n### 🏛 СТРАТЕГИИ:\n{texts}\n"
+                            # TODO: Convert f-string to %s formatting for performance
+                            logger.info(
+                                f"🏛 [WISDOM] Injected {len(chunks)} meta-strategies (compact)"
+                            )
 
                     # Mentorship (compact top-1)
                     rows = await conn.fetch(
@@ -268,10 +286,26 @@ async def inject_context_enrichment(
                         expert_name,
                     )
                     if rows:
-                        texts = "\n".join(f"- {r['content'][:150]}" for r in rows)
-                        result["mentorship"] = (
-                            f"\n### 🎓 НАСТАВНИЧЕСТВО ДЛЯ {expert_name}:\n{texts}\n"
-                        )
+                        try:
+                            try:
+                                from task_detector import filter_pgbouncer_recall_chunks
+                            except ImportError:
+                                from src.agents.bridge.task_detector import (
+                                    filter_pgbouncer_recall_chunks,
+                                )
+
+                            chunks = filter_pgbouncer_recall_chunks(
+                                [str(r["content"] or "")[:150] for r in rows],
+                                user_part or "",
+                                source="ai_pipeline_mentorship",
+                            )
+                        except Exception:
+                            chunks = [str(r["content"] or "")[:150] for r in rows]
+                        if chunks:
+                            texts = "\n".join(f"- {c}" for c in chunks)
+                            result["mentorship"] = (
+                                f"\n### 🎓 НАСТАВНИЧЕСТВО ДЛЯ {expert_name}:\n{texts}\n"
+                            )
 
         if not _skip_exp:
             try:

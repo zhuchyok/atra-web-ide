@@ -81,6 +81,22 @@ class ExperienceRetriever:
                 if not warnings:
                     return ""
 
+                try:
+                    try:
+                        from task_detector import filter_pgbouncer_recall_chunks
+                    except ImportError:
+                        from src.agents.bridge.task_detector import (
+                            filter_pgbouncer_recall_chunks,
+                        )
+
+                    warnings = filter_pgbouncer_recall_chunks(
+                        warnings, query or "", source="experience_retriever"
+                    )
+                except Exception:
+                    pass
+                if not warnings:
+                    return ""
+
                 return "\n### 🧠 ГОЛОС ОПЫТА (PREDICTIVE WARNINGS):\n" + "\n".join(warnings) + "\n"
 
             finally:

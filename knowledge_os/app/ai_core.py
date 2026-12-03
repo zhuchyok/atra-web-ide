@@ -1206,7 +1206,19 @@ async def _enrich_with_deep_memory(nodes: list, pool) -> str:
 
 async def _get_knowledge_context(query: str, project_context: Optional[str] = None) -> str:
     """Retrieve relevant knowledge nodes (GraphRAG). If project_context set, project_files filtered by project."""
-    return await _get_knowledge_context_impl(query, project_context)
+    ctx = await _get_knowledge_context_impl(query, project_context)
+    if not ctx:
+        return ""
+    # B+ residual: planner/expert RAG must drop sticky PgBouncer recipes.
+    try:
+        try:
+            from task_detector import filter_pgbouncer_recall_joined
+        except ImportError:
+            from src.agents.bridge.task_detector import filter_pgbouncer_recall_joined
+
+        return filter_pgbouncer_recall_joined(ctx, query or "", sep="\n[", source="ai_core_rag")
+    except Exception:
+        return ctx
 
 
 @profile_function("ai_core")
