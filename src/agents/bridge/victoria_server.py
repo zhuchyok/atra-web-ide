@@ -3375,6 +3375,23 @@ class VictoriaAgent(BaseAgent):
 
     async def _learn_from_task(self, goal: str, result: str):
         """Обучение на основе выполненной задачи"""
+        # WS2 residual P0: same landfill gate as LTM/experience writers.
+        try:
+            try:
+                from knowledge_os.app.cursor_method import should_reject_memory_write
+            except ImportError:
+                from app.cursor_method import should_reject_memory_write
+
+            reject, reason = should_reject_memory_write(result or "")
+            if reject:
+                logger.info(
+                    "[VICTORIA_MEMORY_WRITE] skip reason=%s source=learn_from_task",
+                    reason or "unknown",
+                )
+                return
+        except Exception as gate_err:  # noqa: BLE001
+            logger.debug("learn_from_task write gate skipped: %s", gate_err)
+
         pool = await self._get_db_pool()
         if not pool:
             return

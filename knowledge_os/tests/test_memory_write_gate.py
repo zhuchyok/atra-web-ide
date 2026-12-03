@@ -79,3 +79,16 @@ async def test_commit_experience_lesson_rejects_landfill(monkeypatch):
     )
     assert out.get("status") == "rejected"
     assert out.get("reason") == "bare_done"
+
+
+def test_learn_from_task_wires_write_gate():
+    """Residual P0: victoria_server._learn_from_task must call write-gate."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    src = (root / "src" / "agents" / "bridge" / "victoria_server.py").read_text(
+        encoding="utf-8"
+    )
+    assert "async def _learn_from_task" in src
+    assert "should_reject_memory_write" in src
+    assert 'source=learn_from_task' in src or 'source="learn_from_task"' in src
