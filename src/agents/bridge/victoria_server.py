@@ -16205,6 +16205,22 @@ async def commit_experience(request: dict):
     source = (request.get("source") or "/api/commit-experience").strip()
     if not goal or not lesson:
         raise HTTPException(status_code=400, detail="goal and lesson required")
+    # WS2 write-gate: do not crystallize landfill lessons.
+    try:
+        try:
+            from knowledge_os.app.cursor_method import should_reject_memory_write
+        except ImportError:
+            from app.cursor_method import should_reject_memory_write
+
+        reject, reason = should_reject_memory_write(lesson)
+        if reject:
+            logging.info(
+                "[VICTORIA_MEMORY_WRITE] skip reason=%s source=api_experience",
+                reason or "unknown",
+            )
+            return {"status": "rejected", "reason": reason or "landfill"}
+    except Exception as gate_err:  # noqa: BLE001
+        logging.debug("commit_experience write gate skipped: %s", gate_err)
     import hashlib
 
     dedup_key = hashlib.sha1(f"{goal[:200]}|{outcome}".encode()).hexdigest()

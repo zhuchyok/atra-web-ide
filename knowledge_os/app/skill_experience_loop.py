@@ -110,6 +110,22 @@ async def commit_experience_lesson(
     if not goal or not lesson:
         return {"status": "error", "detail": "goal and lesson required"}
 
+    try:
+        try:
+            from app.cursor_method import should_reject_memory_write
+        except ImportError:
+            from cursor_method import should_reject_memory_write
+
+        reject, reason = should_reject_memory_write(lesson)
+        if reject:
+            logger.info(
+                "[VICTORIA_MEMORY_WRITE] skip reason=%s source=experience",
+                reason or "unknown",
+            )
+            return {"status": "rejected", "reason": reason or "landfill"}
+    except Exception as gate_err:  # noqa: BLE001
+        logger.debug("experience write gate skipped: %s", gate_err)
+
     dedup_key = hashlib.sha1(f"{goal[:200]}|{outcome}".encode()).hexdigest()
     metadata = {
         "kind": "experience",

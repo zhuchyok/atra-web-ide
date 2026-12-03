@@ -222,6 +222,23 @@ class LongTermMemory:
         if not content:
             return None
 
+        # WS2 write-gate: refuse landfill assistant text (not user_message).
+        try:
+            try:
+                from app.cursor_method import should_reject_memory_write
+            except ImportError:
+                from cursor_method import should_reject_memory_write
+
+            reject, reason = should_reject_memory_write(assistant_message)
+            if reject:
+                logger.info(
+                    "[VICTORIA_MEMORY_WRITE] skip reason=%s source=ltm",
+                    reason or "unknown",
+                )
+                return None
+        except Exception as gate_err:  # noqa: BLE001
+            logger.debug("memory write gate skipped: %s", gate_err)
+
         metadata = {
             "type": "long_term_memory_thread",
             "user_key": user_key,
