@@ -150,12 +150,15 @@ def main(argv: List[str] | None = None) -> int:
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Wave-1: skipped (does not change GATE)",
+        help="Reserved: fail-closed until wave-2 live probes exist",
     )
     args = parser.parse_args(argv)
 
+    # Do not print GATE=behavioral_ready under --live — offline fixtures ≠ live honesty.
     if args.live:
-        print("live=skipped (wave-1 offline only)")
+        print("live=unimplemented (fail-closed until wave-2 probes)")
+        print("GATE=behavioral_wait")
+        return 2
 
     cases = load_fixtures(args.fixtures)
     ready, counts, failures = evaluate(cases)

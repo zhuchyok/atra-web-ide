@@ -10,7 +10,7 @@ Second readiness signal beside keyword `GATE=swarm_ready`: classify canned answe
 ## Non-goals wave-1
 
 - Do not edit `cursor_pair_gate.py`
-- No live Victoria HTTP (`--live` → `live=skipped`)
+- No live Victoria HTTP (`--live` → fail-closed: `live=unimplemented`, `GATE=behavioral_wait`, exit 2)
 - No mass DELETE / Victoria runtime changes
 
 ## Files

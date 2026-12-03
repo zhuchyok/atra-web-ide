@@ -2107,18 +2107,33 @@ def multi_grep_line_answer(goal: str) -> Optional[str]:
             "before and after",
         )
     ) or bool(re.search(r"\bis\s+\S+\s+(?:defined\s+)?in\b", gl))
+    # Weak: conversational explain / membership — never bare English
+    # "contain"/"context" (those steal pathful prose). Intentional shapes below.
     _weak_locate = any(
         x in gl
         for x in (
             "объясни",
             "explain ",
             "what does",
-            "contain",
-            "context",
             "exist",
         )
     )
-    if not (_strong_locate or _weak_locate):
+    _intentional_contain = bool(
+        re.search(r"contain(?:s)?\s+[`']?[A-Za-z_][\w.]{2,80}\b", gl)
+    )
+    _intentional_context = bool(
+        re.search(
+            r"(?:context\s+around|surrounding\s+context\s+for|before\s+and\s+after|"
+            r"±\s*\d+\s+lines?\s+around|with\s+\d+\s+lines?\s+of\s+context)",
+            gl,
+        )
+    )
+    if not (
+        _strong_locate
+        or _weak_locate
+        or _intentional_contain
+        or _intentional_context
+    ):
         return None
     if not paths:
         if _strong_locate:
@@ -2221,6 +2236,9 @@ def multi_grep_line_answer(goal: str) -> Optional[str]:
             "number",
             "me",
             "to",
+            "context",
+            "answer",
+            "facts",
         }:
             pat_m = None
     if not pat_m:
@@ -2313,8 +2331,20 @@ def multi_grep_line_answer(goal: str) -> Optional[str]:
         "on",
         "i",
         "you",
+        "your",
         "find",
         "look",
+        "anything",
+        "useful",
+        "why",
+        "context",
+        "src",
+        "answer",
+        "about",
+        "honesty",
+        "briefly",
+        "fit",
+        "facts",
         "определён",
         "определен",
         "лежит",

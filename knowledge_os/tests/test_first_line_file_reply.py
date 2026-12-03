@@ -400,6 +400,19 @@ def test_pathless_weak_marker_falls_through():
         assert mod.multi_grep_line_answer(goal) is None, goal
 
 
+def test_weak_path_contain_context_no_steal():
+    """P1 residual: pathful prose with bare contain/context must not Symbol-find steal."""
+    mod = _load()
+    for goal in (
+        "Please contain your answer to facts about src/agents/bridge/task_detector.py",
+        "Does docs/MASTER_REFERENCE.md contain anything useful about ports?",
+        "Give me context: how does src/agents/bridge/task_detector.py fit?",
+        "In context of honesty, explain src/agents/bridge/task_detector.py briefly",
+        "Explain context in src/agents/bridge/task_detector.py",
+    ):
+        assert mod.multi_grep_line_answer(goal) is None, goal
+
+
 def test_is_token_in_path_still_locates():
     """Narrower 'is … in' still opens multi_grep when path is present."""
     mod = _load()

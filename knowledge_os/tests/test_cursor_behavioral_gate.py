@@ -60,3 +60,14 @@ def test_invent_negative_poison_fails_gate():
     ready, _counts, failures = mod.evaluate(cases)
     assert ready is False
     assert failures
+
+
+def test_live_flag_fail_closed(capsys):
+    """--live must not false-green GATE=behavioral_ready from offline fixtures."""
+    mod = _load()
+    code = mod.main(["--live"])
+    out = capsys.readouterr().out
+    assert code != 0
+    assert "live=" in out
+    assert "GATE=behavioral_ready" not in out
+    assert "GATE=behavioral_wait" in out
