@@ -15,6 +15,8 @@ from mcp.server.fastmcp import FastMCP
 try:
     from src.agents.bridge.execution_plan_local import (
         ALLOWED_COMMANDS as _LOCAL_ALLOWED,
+    )
+    from src.agents.bridge.execution_plan_local import (
         execute_plan_local,
         validate_command,
     )
@@ -26,6 +28,8 @@ try:
 except ImportError:
     from execution_plan_local import (  # type: ignore
         ALLOWED_COMMANDS as _LOCAL_ALLOWED,
+    )
+    from execution_plan_local import (
         execute_plan_local,
         validate_command,
     )

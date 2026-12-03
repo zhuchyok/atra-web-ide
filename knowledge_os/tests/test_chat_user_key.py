@@ -154,7 +154,10 @@ def test_chat_path_injects_experience_lessons_after_live_fact():
     simple_gate = chat_region.index("if not _is_simple:")
     assert simple_gate < exp_pos
     # Cap / N=3 contract present in chat region.
-    assert "_fetch_experience_lessons(exp_probe, 3)" in chat_region or (
+    # [2026-12-03] сигнатура расширена: (exp_probe, 3, user_text=...) — 3-аргументный вызов
+    assert "_fetch_experience_lessons(exp_probe, 3" in chat_region.replace("\n", " ").replace(
+        "  ", ""
+    ) or (
         "_fetch_experience_lessons(" in chat_region
-        and ", 3)" in chat_region[exp_pos : exp_pos + 80]
+        and ", 3," in chat_region[exp_pos : exp_pos + 90].replace("\n", " ")
     )
